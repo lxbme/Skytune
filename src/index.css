@@ -1,0 +1,183 @@
+@import "tailwindcss";
+
+:root {
+  /* Matte Studio Surfaces (Default Studio Dark — permanent for Edit tab) */
+  --bg-base: #111114;
+  --bg-surface: #18181c;
+  --bg-elevated: #202026;
+  --bg-hover: #282830;
+  --bg-active: #30303a;
+
+  /* Crisp 1px Structural Borders */
+  --border-subtle: #26262e;
+  --border-strong: #373743;
+
+  /* Typography Hierarchy */
+  --text-primary: #ececf0;
+  --text-secondary: #9898a6;
+  --text-muted: #656572;
+
+  /* Semantic Studio Accents */
+  --accent-l1: #5b9bf8;
+  --accent-l2: #9b8afb;
+  --accent-tonic: #d49a3a;
+  --status-ok: #34c77b;
+  --status-warn: #e0a43b;
+  --status-danger: #e55353;
+
+  /* Scoped Theme Pack Tokens (overridden dynamically on Perform tab only) */
+  --st-bg-base: #111114;
+  --st-bg-surface: #18181c;
+  --st-bg-panel: #151519;
+  --st-bg-elevated: #202026;
+  --st-bg-input: #111114;
+  --st-bg-hover: #282830;
+  --st-bg-active: #26262e;
+  --st-border-subtle: #26262e;
+  --st-border-divider: #22222a;
+  --st-border-strong: #373743;
+  --st-text-primary: #ececf0;
+  --st-text-body: #d4d4dc;
+  --st-text-secondary: #9898a6;
+  --st-text-muted: #656572;
+  --st-accent-l1: #5b9bf8;
+  --st-accent-l1-soft: rgba(91, 155, 248, 0.14);
+  --st-accent-l1-border: rgba(91, 155, 248, 0.45);
+  --st-accent-l1-text: #86b8fa;
+  --st-accent-l2: #9b8afb;
+  --st-accent-l2-soft: rgba(155, 138, 251, 0.14);
+  --st-accent-l2-border: rgba(155, 138, 251, 0.45);
+  --st-accent-l2-text: #b8abfc;
+  --st-accent-tonic: #d49a3a;
+  --st-cta-bg: #ececf0;
+  --st-cta-hover: #ffffff;
+  --st-cta-text: #111114;
+  --st-status-ok: #34c77b;
+  --st-status-ok-soft: rgba(52, 199, 123, 0.12);
+  --st-status-ok-text: #9ce3bc;
+  --st-status-warn: #e0a43b;
+  --st-status-warn-soft: rgba(224, 164, 59, 0.12);
+  --st-status-warn-text: #e6c386;
+  --st-status-danger: #e55353;
+  --st-status-danger-soft: rgba(229, 83, 83, 0.12);
+  --st-status-danger-text: #f3a5a5;
+  --st-slider-track: #2f2f39;
+  --st-slider-thumb: #ececf0;
+  --st-slider-thumb-border: #111114;
+  --st-scrollbar-thumb: #2f2f39;
+  --st-scrollbar-thumb-hover: #434352;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+    margin: 0;
+    overflow: hidden;
+    background-color: var(--bg-base);
+    color: var(--text-primary);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  }
+
+  button:focus-visible,
+  input:focus-visible,
+  select:focus-visible {
+    outline: 1px solid var(--st-accent-l1);
+    outline-offset: 1px;
+  }
+}
+
+[data-studio-color-scheme="light"] {
+  color-scheme: light;
+}
+
+[data-studio-color-scheme="dark"] {
+  color-scheme: dark;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Minimal flat scrollbars (theme-aware) */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--st-scrollbar-thumb);
+  border-radius: 3px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--st-scrollbar-thumb-hover);
+}
+
+/* Custom precision studio sliders (theme-aware) */
+input[type="range"].studio-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  background: transparent;
+  cursor: pointer;
+  height: 16px;
+}
+
+input[type="range"].studio-slider::-webkit-slider-runnable-track {
+  height: 3px;
+  border-radius: 2px;
+  background: var(--st-slider-track);
+}
+
+input[type="range"].studio-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 11px;
+  height: 11px;
+  margin-top: -4px;
+  border-radius: 9999px;
+  background: var(--st-slider-thumb);
+  border: 1px solid var(--st-slider-thumb-border);
+  transition: transform 80ms ease, background-color 80ms ease;
+}
+
+input[type="range"].studio-slider:hover::-webkit-slider-thumb {
+  transform: scale(1.14);
+}
+
+input[type="range"].studio-slider:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+/* Subtle stage tachie motion for imported themes */
+@keyframes themeTachieFloatIdle {
+  0%,
+  100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-4px);
+  }
+}
+
+@keyframes themeTachieSwayPlaying {
+  0%,
+  100% {
+    transform: translateY(0px) rotate(-1.2deg);
+  }
+  50% {
+    transform: translateY(-6px) rotate(1.4deg);
+  }
+}
+
+.theme-tachie-idle {
+  animation: themeTachieFloatIdle 4.2s ease-in-out infinite;
+}
+
+.theme-tachie-playing {
+  animation: themeTachieSwayPlaying 1.5s ease-in-out infinite;
+}
