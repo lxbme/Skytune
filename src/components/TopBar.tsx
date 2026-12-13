@@ -52,7 +52,7 @@ export const TopBar: React.FC<TopBarProps> = ({ onOpenSheet }) => {
   const isRibbonBrand = theme.buttonLogos.brandLogo === "ribbon-ears";
 
   return (
-    <header className="relative z-20 grid h-11 shrink-0 grid-cols-[1fr_auto_1fr] items-center gap-3 border-b border-[var(--st-border-subtle)] bg-[var(--st-bg-surface)] px-3 select-none transition-colors duration-200">
+    <header className="relative z-30 grid h-11 shrink-0 grid-cols-[1fr_auto_1fr] items-center gap-3 border-b border-[var(--st-border-subtle)] bg-[var(--st-bg-surface)] px-3 select-none transition-colors duration-200">
       {/* Left: Library toggle + Brand emblem + Active sheet title */}
       <div className="flex min-w-0 items-center gap-2">
         <button

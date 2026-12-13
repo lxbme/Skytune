@@ -362,7 +362,7 @@ export const WaterfallCanvas: React.FC = () => {
   return (
     <div
       ref={containerRef}
-      className="relative h-full w-full select-none overflow-hidden bg-[var(--st-bg-base)]"
+      className="relative isolate h-full w-full select-none overflow-hidden bg-[var(--st-bg-base)]"
     >
       <canvas
         ref={canvasRef}

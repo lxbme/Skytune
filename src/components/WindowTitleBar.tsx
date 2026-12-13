@@ -88,7 +88,7 @@ export const WindowTitleBar: React.FC<WindowTitleBarProps> = ({ onMaximizedChang
 
   return (
     <div
-      className="relative z-30 flex h-8 shrink-0 items-center justify-between border-b select-none transition-colors duration-200"
+      className="relative z-40 flex h-8 shrink-0 items-center justify-between border-b select-none transition-colors duration-200"
       style={{
         backgroundColor: tb.bg,
         backgroundImage: tb.bgGradient ?? undefined,

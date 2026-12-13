@@ -295,7 +295,7 @@ export const App: React.FC = () => {
       <TopBar onOpenSheet={() => void handleOpenSheet()} />
 
       {/* Main Content Area: Collapsible Library Sidebar + Active Tab Workspace */}
-      <div className="flex min-h-0 flex-1 overflow-hidden">
+      <div className="relative z-0 flex min-h-0 flex-1 overflow-hidden">
         {libraryOpen && (
           <LibrarySidebar
             onOpenSheet={() => void handleOpenSheet()}
