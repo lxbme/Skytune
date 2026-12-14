@@ -118,28 +118,39 @@ export async function readLocalSheetText(path: string): Promise<string> {
 
 export async function saveSheetFile(
   suggestedStem: string,
-  jsonText: string,
-  format: "json" | "txt"
+  contentText: string,
+  format: "skytune" | "json" | "txt"
 ): Promise<{ savedPath?: string; fileName: string } | null> {
   const safeStem = suggestedStem.replace(/[<>:"/\\|?*]+/g, "_").trim() || "sky_sheet";
-  const ext = format === "txt" ? "txt" : "json";
-  const defaultFileName = `${safeStem}_sky_studio.${ext}`;
+  const defaultFileName =
+    format === "skytune"
+      ? `${safeStem}.skytune`
+      : format === "txt"
+        ? `${safeStem}_sky_studio.txt`
+        : `${safeStem}_sky_studio.json`;
 
   if (isTauriRuntime()) {
     const { save } = await import("@tauri-apps/plugin-dialog");
     const targetPath = await save({
-      title: format === "txt" ? "导出 Sky Studio UTF-16LE 琴谱 (.txt)" : "保存 Sky Studio JSON 琴谱",
+      title:
+        format === "skytune"
+          ? "保存 Sky-Tune 琴谱 (.skytune)"
+          : format === "txt"
+            ? "导出 Sky Studio UTF-16LE 琴谱 (.txt)"
+            : "导出 Sky Studio JSON 琴谱 (.json)",
       defaultPath: defaultFileName,
       filters: [
-        format === "txt"
-          ? { name: "Sky Studio UTF-16LE TXT", extensions: ["txt"] }
-          : { name: "Sky Studio JSON", extensions: ["json"] },
+        format === "skytune"
+          ? { name: "Sky-Tune Sheet (.skytune)", extensions: ["skytune"] }
+          : format === "txt"
+            ? { name: "Sky Studio UTF-16LE TXT", extensions: ["txt"] }
+            : { name: "Sky Studio JSON", extensions: ["json"] },
       ],
     });
     if (!targetPath) return null;
     await tauriInvoke("write_sheet_file", {
       path: targetPath,
-      content: jsonText,
+      content: contentText,
       utf16le: format === "txt",
     });
     const fileName = targetPath.split(/[\\/]/).pop() || defaultFileName;
@@ -149,8 +160,10 @@ export async function saveSheetFile(
   // Browser preview download fallback
   const blob =
     format === "txt"
-      ? new Blob([encodeUtf16LeWithBom(jsonText)], { type: "text/plain;charset=utf-16le" })
-      : new Blob([jsonText], { type: "application/json;charset=utf-8" });
+      ? new Blob([encodeUtf16LeWithBom(contentText)], { type: "text/plain;charset=utf-16le" })
+      : format === "skytune"
+        ? new Blob([contentText], { type: "text/plain;charset=utf-8" })
+        : new Blob([contentText], { type: "application/json;charset=utf-8" });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
@@ -172,16 +185,16 @@ export async function pickSheetFile(): Promise<{ name: string; text: string; pat
     const { open } = await import("@tauri-apps/plugin-dialog");
     const selected = await open({
       multiple: false,
-      title: "打开光遇琴谱 (Sky Studio JSON / TXT)",
-      filters: [{ name: "Sky Sheet", extensions: ["json", "txt", "skysheet"] }],
+      title: "打开光遇琴谱 (.skytune / Sky Studio JSON / TXT)",
+      filters: [{ name: "Sky Sheet", extensions: ["skytune", "json", "txt", "skysheet"] }],
     });
     if (!selected || Array.isArray(selected)) return null;
     const text = await readLocalSheetText(selected);
-    const name = selected.split(/[\\/]/).pop() || "sheet.json";
+    const name = selected.split(/[\\/]/).pop() || "sheet.skytune";
     return { name, text, path: selected };
   }
 
-  return pickBrowserFile(".json,.txt,.skysheet", async (file) => {
+  return pickBrowserFile(".skytune,.json,.txt,.skysheet", async (file) => {
     const buf = await file.arrayBuffer();
     return { name: file.name, text: decodeSheetBytes(new Uint8Array(buf)) };
   });

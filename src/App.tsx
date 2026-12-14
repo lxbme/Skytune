@@ -20,7 +20,12 @@ import { PerformWorkspace } from "@/components/PerformWorkspace";
 import { PlayerDock } from "@/components/PlayerDock";
 import { TopBar } from "@/components/TopBar";
 import { WindowTitleBar } from "@/components/WindowTitleBar";
-import { decodeSheetBytes, parseSkyStudioText, serializeSkyStudioJson } from "@/core/sheetParser";
+import {
+  decodeSheetBytes,
+  parseSkyStudioText,
+  serializeSkytune,
+  serializeSkyStudioJson,
+} from "@/core/sheetParser";
 import { pcKeyEventToSkyIndex } from "@/core/skyTheory";
 import { useStudioStore } from "@/store/studioStore";
 import { isThemePackJsonText, themeVarsToStyle } from "@/themes";
@@ -215,14 +220,18 @@ export const App: React.FC = () => {
   );
 
   const handleExportSheet = useCallback(
-    async (format: "json" | "txt") => {
+    async (format: "skytune" | "json" | "txt") => {
       try {
         const { sheet, pitchLevel } = useStudioStore.getState();
-        const serialized = serializeSkyStudioJson(sheet, pitchLevel);
+        const serialized =
+          format === "skytune"
+            ? serializeSkytune(sheet, { pitchLevelOverride: pitchLevel })
+            : serializeSkyStudioJson(sheet, pitchLevel);
         const res = await saveSheetFile(sheet.name, serialized, format);
         if (!res) return;
         markSaved(res.savedPath);
-        flashToast(`已导出 ${format.toUpperCase()}：${res.fileName}`);
+        const label = format === "skytune" ? ".skytune" : format.toUpperCase();
+        flashToast(`已保存 ${label}：${res.fileName}`);
       } catch (err) {
         flashToast(`导出失败：${err instanceof Error ? err.message : String(err)}`);
       }
@@ -246,14 +255,19 @@ export const App: React.FC = () => {
             f.name.replace(/\.skytune-theme\.json$/i, "")
           );
           flashToast(`已导入并应用主题包：${pack.name}`);
-        } else if (lower.endsWith(".json") || lower.endsWith(".txt") || lower.endsWith(".skysheet")) {
+        } else if (
+          lower.endsWith(".skytune") ||
+          lower.endsWith(".json") ||
+          lower.endsWith(".txt") ||
+          lower.endsWith(".skysheet")
+        ) {
           const buf = await f.arrayBuffer();
           const text = decodeSheetBytes(new Uint8Array(buf));
           if (lower.endsWith(".json") && isThemePackJsonText(text)) {
             const pack = await importThemePackFromJson(text, f.name.replace(/\.json$/i, ""));
             flashToast(`已导入并应用主题包：${pack.name}`);
           } else {
-            const doc = parseSkyStudioText(text, f.name.replace(/\.[^.]+$/, ""));
+            const doc = parseSkyStudioText(text, f.name.replace(/\.[^.]+$/, ""), f.name);
             loadSheet(doc, f.name);
             flashToast(`已加载琴谱：${doc.name}（${doc.notes.length} 音符）`);
           }
@@ -311,6 +325,7 @@ export const App: React.FC = () => {
             />
           ) : (
             <EditWorkspace
+              onSaveSkytune={() => void handleExportSheet("skytune")}
               onExportJson={() => void handleExportSheet("json")}
               onExportTxt={() => void handleExportSheet("txt")}
             />
@@ -336,7 +351,7 @@ export const App: React.FC = () => {
             松开即可导入琴谱、原曲音频或主题包
           </div>
           <div className="mt-1 text-[11px] text-[var(--st-text-secondary)]">
-            支持 Sky Studio .json / UTF-16 .txt、MP3 / WAV / FLAC 与 .skytune-theme.json
+            支持 .skytune、Sky Studio .json / UTF-16 .txt、MP3 / WAV / FLAC 与 .skytune-theme.json
           </div>
         </div>
       )}

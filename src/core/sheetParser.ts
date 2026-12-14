@@ -3,7 +3,11 @@
  * + lossless Sky Studio / Sky Music Nightly JSON (.json & UTF-16LE .txt) parser & serializer.
  */
 
+import { isSkytuneText, parseSkytune, serializeSkytune } from "./skytuneFormat";
 import { PITCH_LEVEL_NAMES } from "./skyTheory";
+
+export { isSkytuneText, parseSkytune, serializeSkytune };
+export { SkytuneParseError } from "./skytuneFormat";
 
 export interface SheetNote {
   /** Stable unique ID for Phase 2 selection, drag-editing, and Undo/Redo */
@@ -35,6 +39,9 @@ export interface SheetDocument {
   notes: SheetNote[];
   sections: SheetSection[];
   sourcePath?: string;
+  timeSignature?: string;
+  instrument?: string;
+  sourceFormat?: "skytune" | "sky_studio_json";
 }
 
 const KEY_RE = /(?:(\d+))?Key(\d+)/i;
@@ -71,10 +78,13 @@ export function decodeSheetBytes(bytes: Uint8Array): string {
 }
 
 /**
- * Parse Sky Studio / Sky Music Nightly JSON text into a normalized SheetDocument.
+ * Parse either `.skytune` v1 DSL or Sky Studio / Sky Music Nightly JSON text into a normalized SheetDocument.
  */
 export function parseSkyStudioText(text: string, fallbackName = "Untitled", sourcePath?: string): SheetDocument {
   const trimmed = text.replace(/^\uFEFF/, "").trim();
+  if (sourcePath?.toLowerCase().endsWith(".skytune") || isSkytuneText(trimmed)) {
+    return parseSkytune(trimmed, fallbackName, sourcePath).document;
+  }
   const parsed = JSON.parse(trimmed);
   const song = Array.isArray(parsed) ? parsed[0] : parsed;
   if (!song || typeof song !== "object") {
@@ -117,6 +127,8 @@ export function parseSkyStudioText(text: string, fallbackName = "Untitled", sour
     notes,
     sections: [],
     sourcePath,
+    timeSignature: "4/4",
+    sourceFormat: "sky_studio_json",
   };
 }
 

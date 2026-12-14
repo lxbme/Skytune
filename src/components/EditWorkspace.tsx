@@ -5,6 +5,7 @@ import { PianoRollCanvas } from "@/components/PianoRollCanvas";
 import { useStudioStore } from "@/store/studioStore";
 
 interface EditWorkspaceProps {
+  onSaveSkytune: () => void;
   onExportJson: () => void;
   onExportTxt: () => void;
 }
@@ -15,6 +16,7 @@ interface EditWorkspaceProps {
  * Installs dedicated editor keyboard shortcuts while active.
  */
 export const EditWorkspace: React.FC<EditWorkspaceProps> = ({
+  onSaveSkytune,
   onExportJson,
   onExportTxt,
 }) => {
@@ -39,7 +41,7 @@ export const EditWorkspace: React.FC<EditWorkspaceProps> = ({
         const lower = e.key.toLowerCase();
         if (lower === "s") {
           e.preventDefault();
-          onExportJson();
+          onSaveSkytune();
           return;
         }
         if (lower === "z" && !e.shiftKey) {
@@ -112,7 +114,7 @@ export const EditWorkspace: React.FC<EditWorkspaceProps> = ({
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [
-    onExportJson,
+    onSaveSkytune,
     setEditorTool,
     deleteNotes,
     transposeNotes,
@@ -125,7 +127,11 @@ export const EditWorkspace: React.FC<EditWorkspaceProps> = ({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-      <EditorToolbar onExportJson={onExportJson} onExportTxt={onExportTxt} />
+      <EditorToolbar
+        onSaveSkytune={onSaveSkytune}
+        onExportJson={onExportJson}
+        onExportTxt={onExportTxt}
+      />
       <div className="flex min-h-0 flex-1 overflow-hidden">
         <div className="min-w-0 flex-1 overflow-hidden">
           <PianoRollCanvas />

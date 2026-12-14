@@ -148,7 +148,7 @@ export const TopBar: React.FC<TopBarProps> = ({ onOpenSheet }) => {
           type="button"
           onClick={onOpenSheet}
           className="inline-flex h-7 items-center gap-1.5 rounded-md border border-[var(--st-border-subtle)] bg-[var(--st-bg-elevated)] px-2.5 text-[11px] font-medium text-[var(--st-text-body)] hover:bg-[var(--st-bg-hover)] hover:text-[var(--st-text-primary)] transition-colors cursor-pointer"
-          title="打开本地琴谱文件 (.json / UTF-16 .txt)"
+          title="打开本地琴谱文件 (.skytune / .json / UTF-16 .txt)"
         >
           <FolderOpen className="h-3.5 w-3.5 text-[var(--st-text-secondary)]" />
           <span className="hidden sm:inline">导入</span>

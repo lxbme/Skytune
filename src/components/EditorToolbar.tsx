@@ -14,6 +14,7 @@ import {
 import { EditorSnapDiv, EditorTool, useStudioStore } from "@/store/studioStore";
 
 interface EditorToolbarProps {
+  onSaveSkytune: () => void;
   onExportJson: () => void;
   onExportTxt: () => void;
 }
@@ -31,6 +32,7 @@ const SNAP_OPTIONS: Array<{ value: EditorSnapDiv; label: string }> = [
  * Tools (Select / Draw / Erase) | Snap Grid | Active Layer | Undo/Redo/Quantize | Zoom | Export
  */
 export const EditorToolbar: React.FC<EditorToolbarProps> = ({
+  onSaveSkytune,
   onExportJson,
   onExportTxt,
 }) => {
@@ -234,12 +236,21 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({
         {/* Export Actions */}
         <button
           type="button"
-          onClick={onExportJson}
+          onClick={onSaveSkytune}
           className="inline-flex h-6 items-center gap-1 rounded border border-[#2A2A34] bg-[#202026] px-2 font-medium text-[#ECECF0] hover:bg-[#2A2A34] cursor-pointer"
-          title="保存 / 导出标准 Sky Studio UTF-8 JSON 琴谱"
+          title="保存为原生紧凑 .skytune 琴谱 (Ctrl+S)"
         >
           <Download className="h-3 w-3 text-[#5B9BF8]" />
-          <span>保存 JSON</span>
+          <span>保存 .skytune</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={onExportJson}
+          className="hidden h-6 items-center gap-1 rounded border border-[#2A2A34] bg-[#202026] px-2 font-medium text-[#D4D4DC] hover:bg-[#2A2A34] lg:inline-flex cursor-pointer"
+          title="导出兼容 Sky Studio UTF-8 JSON 琴谱"
+        >
+          <span>JSON</span>
         </button>
 
         <button
