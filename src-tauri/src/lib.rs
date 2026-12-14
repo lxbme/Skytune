@@ -11,6 +11,68 @@ fn list_project_sheets() -> Vec<sheet_io::DiscoveredSheetItem> {
 }
 
 #[tauri::command]
+fn get_sheets_dir() -> Result<String, String> {
+    sheet_io::get_sheets_dir_string()
+}
+
+#[tauri::command]
+fn list_managed_sheets() -> Result<Vec<sheet_io::ManagedSheetItem>, String> {
+    sheet_io::list_managed_sheets()
+}
+
+#[tauri::command]
+fn import_sheet_file(source_path: String) -> Result<sheet_io::ImportSheetResult, String> {
+    sheet_io::import_sheet_file(&source_path)
+}
+
+#[tauri::command]
+fn import_sheet_bytes(
+    file_name: String,
+    bytes: Vec<u8>,
+) -> Result<sheet_io::ImportSheetResult, String> {
+    sheet_io::import_sheet_bytes(&file_name, &bytes)
+}
+
+#[tauri::command]
+fn save_managed_sheet(
+    file_name: String,
+    content: String,
+    utf16le: bool,
+) -> Result<sheet_io::ManagedSheetItem, String> {
+    sheet_io::save_managed_sheet(&file_name, &content, utf16le)
+}
+
+#[tauri::command]
+fn delete_managed_sheet(file_name: String) -> Result<(), String> {
+    sheet_io::delete_managed_sheet(&file_name)
+}
+
+#[tauri::command]
+fn reorder_managed_sheets(
+    ordered_file_names: Vec<String>,
+) -> Result<Vec<sheet_io::ManagedSheetItem>, String> {
+    sheet_io::reorder_managed_sheets(&ordered_file_names)
+}
+
+#[tauri::command]
+fn rename_managed_sheet(
+    file_name: String,
+    new_name: String,
+) -> Result<sheet_io::ManagedSheetItem, String> {
+    sheet_io::rename_managed_sheet(&file_name, &new_name)
+}
+
+#[tauri::command]
+fn duplicate_managed_sheet(file_name: String) -> Result<sheet_io::ManagedSheetItem, String> {
+    sheet_io::duplicate_managed_sheet(&file_name)
+}
+
+#[tauri::command]
+fn open_sheets_folder(select_file: Option<String>) -> Result<(), String> {
+    sheet_io::open_sheets_folder(select_file.as_deref())
+}
+
+#[tauri::command]
 fn read_sheet_file(path: String) -> Result<String, String> {
     sheet_io::read_sheet_text(&path)
 }
@@ -114,8 +176,23 @@ pub fn run() {
     tauri::Builder::default()
         .manage(autoplay::AutoPlayManager::default())
         .plugin(tauri_plugin_dialog::init())
+        .setup(|_| {
+            // Ensure `<exe_dir>/sheets` exists immediately on launch
+            let _ = sheet_io::resolve_sheets_dir();
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             list_project_sheets,
+            get_sheets_dir,
+            list_managed_sheets,
+            import_sheet_file,
+            import_sheet_bytes,
+            save_managed_sheet,
+            delete_managed_sheet,
+            reorder_managed_sheets,
+            rename_managed_sheet,
+            duplicate_managed_sheet,
+            open_sheets_folder,
             read_sheet_file,
             write_sheet_file,
             read_audio_bytes,

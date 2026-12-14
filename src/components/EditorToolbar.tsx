@@ -8,12 +8,14 @@ import {
   Pencil,
   Plus,
   Redo2,
+  Save,
   Trash2,
   Undo2,
 } from "lucide-react";
 import { EditorSnapDiv, EditorTool, useStudioStore } from "@/store/studioStore";
 
 interface EditorToolbarProps {
+  onSaveToLibrary: () => void;
   onSaveSkytune: () => void;
   onExportJson: () => void;
   onExportTxt: () => void;
@@ -32,10 +34,13 @@ const SNAP_OPTIONS: Array<{ value: EditorSnapDiv; label: string }> = [
  * Tools (Select / Draw / Erase) | Snap Grid | Active Layer | Undo/Redo/Quantize | Zoom | Export
  */
 export const EditorToolbar: React.FC<EditorToolbarProps> = ({
+  onSaveToLibrary,
   onSaveSkytune,
   onExportJson,
   onExportTxt,
 }) => {
+  const activeSheetId = useStudioStore((s) => s.activeSheetId);
+  const isDirty = useStudioStore((s) => s.isDirty);
   const editorTool = useStudioStore((s) => s.editorTool);
   const editorSnapDiv = useStudioStore((s) => s.editorSnapDiv);
   const editorLayer = useStudioStore((s) => s.editorLayer);
@@ -233,15 +238,33 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({
 
         <div className="h-4 w-px bg-[#26262E]" />
 
-        {/* Export Actions */}
+        {/* Save to `sheets/` Library + Export Actions */}
+        <button
+          type="button"
+          onClick={onSaveToLibrary}
+          className={`inline-flex h-6 items-center gap-1 rounded border px-2 font-medium transition-colors cursor-pointer ${
+            isDirty
+              ? "border-[#5B9BF8]/60 bg-[#5B9BF8]/18 text-[#ECECF0] hover:bg-[#5B9BF8]/28"
+              : "border-[#2A2A34] bg-[#202026] text-[#ECECF0] hover:bg-[#2A2A34]"
+          }`}
+          title={
+            activeSheetId.startsWith("sheet:")
+              ? "保存修改到 sheets 曲库 (Ctrl+S)"
+              : "保存到 sheets 曲库 (.skytune) (Ctrl+S)"
+          }
+        >
+          <Save className="h-3 w-3 text-[#5B9BF8]" />
+          <span>{activeSheetId.startsWith("sheet:") ? "保存" : "存至曲库"}</span>
+        </button>
+
         <button
           type="button"
           onClick={onSaveSkytune}
-          className="inline-flex h-6 items-center gap-1 rounded border border-[#2A2A34] bg-[#202026] px-2 font-medium text-[#ECECF0] hover:bg-[#2A2A34] cursor-pointer"
-          title="保存为原生紧凑 .skytune 琴谱 (Ctrl+S)"
+          className="inline-flex h-6 items-center gap-1 rounded border border-[#2A2A34] bg-[#202026] px-2 font-medium text-[#D4D4DC] hover:bg-[#2A2A34] cursor-pointer"
+          title="另存为原生紧凑 .skytune 琴谱"
         >
-          <Download className="h-3 w-3 text-[#5B9BF8]" />
-          <span>保存 .skytune</span>
+          <Download className="h-3 w-3 text-[#9898A6]" />
+          <span>.skytune</span>
         </button>
 
         <button

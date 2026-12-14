@@ -1,6 +1,28 @@
 import { beforeEach, describe, expect, test } from "bun:test";
+import { importSheetBytesToLibrary } from "@/bridge/platform";
 import { createEmptySheet } from "@/core/sheetParser";
 import { useStudioStore } from "./studioStore";
+
+function installMemoryLocalStorage() {
+  const mem = new Map<string, string>();
+  const storage = {
+    getItem: (k: string) => (mem.has(k) ? mem.get(k)! : null),
+    setItem: (k: string, v: string) => {
+      mem.set(k, String(v));
+    },
+    removeItem: (k: string) => {
+      mem.delete(k);
+    },
+    clear: () => {
+      mem.clear();
+    },
+  };
+  (globalThis as unknown as { window?: Record<string, unknown> }).window = {
+    ...(globalThis as unknown as { window?: Record<string, unknown> }).window,
+    localStorage: storage,
+  };
+  return storage;
+}
 
 describe("studioStore editor & workspace tabs", () => {
   beforeEach(() => {
@@ -58,5 +80,95 @@ describe("studioStore editor & workspace tabs", () => {
     const removed = useStudioStore.getState().dedupeNotes(15);
     expect(removed).toBe(1);
     expect(useStudioStore.getState().sheet.notes.length).toBe(2);
+  });
+});
+
+describe("studioStore managed sheets library", () => {
+  beforeEach(() => {
+    installMemoryLocalStorage();
+    useStudioStore.setState({ managedSheets: [], sheetsDir: null });
+    useStudioStore.getState().loadSheet(createEmptySheet("Init", 120, 0), "builtin_canon");
+  });
+
+  test("imports, reorders, moves, renames, duplicates, and deletes managed sheets", async () => {
+    const enc = new TextEncoder();
+    const sheetA = JSON.stringify([
+      { name: "First Song", bpm: 100, pitchLevel: 0, songNotes: [{ time: 0, key: "1Key0" }] },
+    ]);
+    const sheetB = JSON.stringify([
+      { name: "Second Song", bpm: 120, pitchLevel: 2, songNotes: [{ time: 0, key: "1Key4" }] },
+    ]);
+    const sheetC = "---\nformat: skytune/1\ntitle: Third Song\nbpm: 90\nkey: F\n---\n| A1 B3 C1 - |\n";
+
+    const rA = await importSheetBytesToLibrary("first.json", enc.encode(sheetA), sheetA);
+    const rB = await importSheetBytesToLibrary("second.json", enc.encode(sheetB), sheetB);
+    const rC = await importSheetBytesToLibrary("third.skytune", enc.encode(sheetC), sheetC);
+
+    expect(rA.copied).toBe(true);
+    expect(rB.copied).toBe(true);
+    expect(rC.copied).toBe(true);
+
+    // Re-importing identical file deduplicates cleanly
+    const rADup = await importSheetBytesToLibrary("first.json", enc.encode(sheetA), sheetA);
+    expect(rADup.copied).toBe(false);
+    expect(rADup.alreadyInLibrary).toBe(true);
+
+    await useStudioStore.getState().hydrateManagedSheets();
+    expect(useStudioStore.getState().managedSheets.map((m) => m.fileName)).toEqual([
+      "third.skytune",
+      "second.json",
+      "first.json",
+    ]);
+
+    // Move first.json to top
+    await useStudioStore.getState().moveManagedSheet("first.json", "top");
+    expect(useStudioStore.getState().managedSheets.map((m) => m.fileName)).toEqual([
+      "first.json",
+      "third.skytune",
+      "second.json",
+    ]);
+
+    // Move first.json down one slot
+    await useStudioStore.getState().moveManagedSheet("first.json", "down");
+    expect(useStudioStore.getState().managedSheets.map((m) => m.fileName)).toEqual([
+      "third.skytune",
+      "first.json",
+      "second.json",
+    ]);
+
+    // Load active sheet then rename it -> updates activeSheetId & sheet.name in-place
+    const activeBefore = useStudioStore.getState().managedSheets[1];
+    useStudioStore.getState().loadSheet(createEmptySheet("First Song", 100, 0), activeBefore.id);
+    const renamed = await useStudioStore.getState().renameManagedSheet("first.json", "星光曲");
+    expect(renamed?.displayName).toBe("星光曲");
+    expect(renamed?.fileName).toBe("星光曲.json");
+    expect(useStudioStore.getState().activeSheetId).toBe("sheet:星光曲.json");
+    expect(useStudioStore.getState().sheet.name).toBe("星光曲");
+
+    // Duplicate inserts right after original
+    const copy = await useStudioStore.getState().duplicateManagedSheet("星光曲.json");
+    expect(copy?.displayName).toBe("星光曲 (副本)");
+    expect(useStudioStore.getState().managedSheets.map((m) => m.fileName)).toEqual([
+      "third.skytune",
+      "星光曲.json",
+      "星光曲 (副本).json",
+      "second.json",
+    ]);
+
+    // Deleting active sheet gracefully switches to neighbor sheet
+    await useStudioStore.getState().deleteManagedSheet("星光曲.json");
+    expect(useStudioStore.getState().managedSheets.map((m) => m.fileName)).toEqual([
+      "third.skytune",
+      "星光曲 (副本).json",
+      "second.json",
+    ]);
+    expect(useStudioStore.getState().activeSheetId).toBe("sheet:星光曲 (副本).json");
+
+    // Deleting remaining sheets eventually falls back to built-in Canon
+    await useStudioStore.getState().deleteManagedSheet("星光曲 (副本).json");
+    await useStudioStore.getState().deleteManagedSheet("second.json");
+    await useStudioStore.getState().deleteManagedSheet("third.skytune");
+    expect(useStudioStore.getState().managedSheets.length).toBe(0);
+    expect(useStudioStore.getState().activeSheetId).toBe("builtin_canon");
   });
 });

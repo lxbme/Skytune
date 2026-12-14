@@ -1,6 +1,6 @@
 [package]
 name = "sky-tune-studio"
-version = "0.2.0"
+version = "0.3.0"
 description = "Sky-Tune Studio — Preview, audio-visual playback, editing & PC window-handle auto-play for Sky: Children of the Light"
 authors = ["sky-tune"]
 edition = "2021"

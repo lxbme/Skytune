@@ -6,17 +6,31 @@
 import { create } from "zustand";
 import { skyAudioEngine } from "@/audio/audioEngine";
 import { getCanonFingerstyleSheet } from "@/core/sampleSheets";
-import { computeSheetDurationMs, createEmptySheet, SheetDocument, SheetNote } from "@/core/sheetParser";
+import {
+  computeSheetDurationMs,
+  createEmptySheet,
+  parseSkyStudioText,
+  SheetDocument,
+  SheetNote,
+} from "@/core/sheetParser";
 import { NotationMode, PcKeyLayout, PianoVoicing } from "@/core/skyTheory";
 import { parseThemePackJson, ThemePack, ThemePackId } from "@/themes";
 import {
   AutoPlayStatePayload,
   autoplaySetSpeed,
   deleteInstalledThemeRaw,
+  deleteManagedSheet as deleteManagedSheetBridge,
   DiscoveredSheetItem,
   DispatchMode,
+  duplicateManagedSheet as duplicateManagedSheetBridge,
+  getSheetsDir,
   listInstalledThemesRaw,
+  listManagedSheets,
+  ManagedSheetItem,
   PcWindowInfo,
+  readManagedSheetText,
+  renameManagedSheet as renameManagedSheetBridge,
+  reorderManagedSheets as reorderManagedSheetsBridge,
   saveInstalledThemeRaw,
   TestKeyResult,
 } from "@/bridge/platform";
@@ -112,6 +126,8 @@ interface StudioState {
 
   // Sheet document & library
   sheet: SheetDocument;
+  managedSheets: ManagedSheetItem[];
+  sheetsDir: string | null;
   discoveredSheets: DiscoveredSheetItem[];
   activeSheetId: string;
   isDirty: boolean;
@@ -187,6 +203,14 @@ interface StudioState {
   // Document & Audio Actions
   loadSheet: (doc: SheetDocument, sheetId?: string) => void;
   createNewSheet: () => void;
+  setManagedSheets: (items: ManagedSheetItem[]) => void;
+  setSheetsDir: (dir: string | null) => void;
+  hydrateManagedSheets: () => Promise<void>;
+  reorderManagedSheets: (orderedFileNames: string[]) => Promise<void>;
+  moveManagedSheet: (fileName: string, direction: "up" | "down" | "top" | "bottom") => Promise<void>;
+  renameManagedSheet: (fileName: string, newName: string) => Promise<ManagedSheetItem | null>;
+  duplicateManagedSheet: (fileName: string) => Promise<ManagedSheetItem | null>;
+  deleteManagedSheet: (fileName: string) => Promise<void>;
   setDiscoveredSheets: (items: DiscoveredSheetItem[]) => void;
   loadOriginalAudioBuffer: (name: string, buf: ArrayBuffer) => Promise<void>;
   clearOriginalAudio: () => void;
@@ -341,6 +365,8 @@ export const useStudioStore = create<StudioState>((set, get) => {
     keyboardVisible: true,
 
     sheet: initialSheet,
+    managedSheets: [],
+    sheetsDir: null,
     discoveredSheets: [],
     activeSheetId: "builtin_canon",
     isDirty: false,
@@ -444,6 +470,110 @@ export const useStudioStore = create<StudioState>((set, get) => {
         redoStack: [],
       });
       syncEngine(get());
+    },
+
+    setManagedSheets: (managedSheets) => set({ managedSheets }),
+    setSheetsDir: (sheetsDir) => set({ sheetsDir }),
+
+    hydrateManagedSheets: async () => {
+      const [dir, items] = await Promise.all([getSheetsDir(), listManagedSheets()]);
+      set({ sheetsDir: dir, managedSheets: items });
+    },
+
+    reorderManagedSheets: async (orderedFileNames) => {
+      const current = get().managedSheets;
+      const byName = new Map(current.map((item) => [item.fileName, item]));
+      const optimistic: ManagedSheetItem[] = [];
+      const seen = new Set<string>();
+      for (const fname of orderedFileNames) {
+        const hit = byName.get(fname);
+        if (hit && !seen.has(fname)) {
+          seen.add(fname);
+          optimistic.push(hit);
+        }
+      }
+      for (const item of current) {
+        if (!seen.has(item.fileName)) {
+          optimistic.push(item);
+        }
+      }
+      set({ managedSheets: optimistic });
+      try {
+        const persisted = await reorderManagedSheetsBridge(optimistic.map((i) => i.fileName));
+        set({ managedSheets: persisted });
+      } catch (err) {
+        set({ managedSheets: current });
+        throw err;
+      }
+    },
+
+    moveManagedSheet: async (fileName, direction) => {
+      const list = get().managedSheets;
+      const idx = list.findIndex((i) => i.fileName === fileName);
+      if (idx === -1) return;
+      const names = list.map((i) => i.fileName);
+      let targetIdx = idx;
+      if (direction === "up") targetIdx = Math.max(0, idx - 1);
+      else if (direction === "down") targetIdx = Math.min(names.length - 1, idx + 1);
+      else if (direction === "top") targetIdx = 0;
+      else if (direction === "bottom") targetIdx = names.length - 1;
+      if (targetIdx === idx) return;
+      const [moved] = names.splice(idx, 1);
+      names.splice(targetIdx, 0, moved);
+      await get().reorderManagedSheets(names);
+    },
+
+    renameManagedSheet: async (fileName, newName) => {
+      const updated = await renameManagedSheetBridge(fileName, newName);
+      const items = await listManagedSheets();
+      const oldId = `sheet:${fileName}`;
+      set((s) => {
+        const isActive = s.activeSheetId === oldId;
+        return {
+          managedSheets: items,
+          activeSheetId: isActive ? updated.id : s.activeSheetId,
+          sheet: isActive
+            ? { ...s.sheet, name: updated.displayName, sourcePath: updated.sheetPath }
+            : s.sheet,
+        };
+      });
+      return updated;
+    },
+
+    duplicateManagedSheet: async (fileName) => {
+      const copy = await duplicateManagedSheetBridge(fileName);
+      const items = await listManagedSheets();
+      set({ managedSheets: items });
+      return copy;
+    },
+
+    deleteManagedSheet: async (fileName) => {
+      const prevList = get().managedSheets;
+      const deletedIdx = prevList.findIndex((i) => i.fileName === fileName);
+      const deletedId = `sheet:${fileName}`;
+      const wasActive = get().activeSheetId === deletedId;
+
+      await deleteManagedSheetBridge(fileName);
+      const nextList = await listManagedSheets();
+      set({ managedSheets: nextList });
+
+      if (wasActive) {
+        const fallbackItem =
+          nextList[Math.min(deletedIdx, nextList.length - 1)] ?? nextList[0] ?? null;
+        if (fallbackItem) {
+          try {
+            const text = await readManagedSheetText(fallbackItem);
+            const doc = parseSkyStudioText(text, fallbackItem.displayName, fallbackItem.sheetPath);
+            get().loadSheet({ ...doc, name: fallbackItem.displayName }, fallbackItem.id);
+            get().clearOriginalAudio();
+            return;
+          } catch {
+            // Fall back to built-in Canon below if next sheet cannot be read
+          }
+        }
+        get().clearOriginalAudio();
+        get().loadSheet(getCanonFingerstyleSheet(), "builtin_canon");
+      }
     },
 
     setDiscoveredSheets: (items) => set({ discoveredSheets: items }),

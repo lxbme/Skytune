@@ -3,7 +3,7 @@
  * always-on-top window, Win32 keyboard simulation auto-play) AND gracefully falls back to Browser APIs during `bun dev`.
  */
 
-import { decodeSheetBytes, encodeUtf16LeWithBom } from "@/core/sheetParser";
+import { decodeSheetBytes, encodeUtf16LeWithBom, parseSkyStudioText } from "@/core/sheetParser";
 import { PcKeyLayout } from "@/core/skyTheory";
 
 export interface DiscoveredSheetItem {
@@ -12,6 +12,32 @@ export interface DiscoveredSheetItem {
   category: string;
   sheetPath: string;
   pairedAudioPath?: string | null;
+}
+
+export interface ManagedSheetItem {
+  id: string;
+  fileName: string;
+  displayName: string;
+  sheetPath: string;
+  format: string;
+  bpm?: number | null;
+  pitchLevel?: number | null;
+  noteCount?: number | null;
+  pairedAudioPath?: string | null;
+  modifiedMs: number;
+}
+
+export interface ImportSheetResult {
+  item: ManagedSheetItem;
+  copied: boolean;
+  alreadyInLibrary: boolean;
+}
+
+export interface PickedSheetFile {
+  name: string;
+  text?: string;
+  bytes?: Uint8Array;
+  path?: string;
 }
 
 export interface PcWindowInfo {
@@ -109,6 +135,367 @@ export async function listProjectSheets(): Promise<DiscoveredSheetItem[]> {
   }
 }
 
+// ---------------------------------------------------------------------------
+// Managed `sheets/` Library Bridge (Tauri `<exe_dir>/sheets` + Browser fallback)
+// ---------------------------------------------------------------------------
+
+const BROWSER_SHEETS_STORAGE_KEY = "skytune.managedSheets.v1";
+
+interface BrowserStoredSheet {
+  fileName: string;
+  displayName: string;
+  content: string;
+  format: string;
+  bpm?: number | null;
+  pitchLevel?: number | null;
+  noteCount?: number | null;
+  modifiedMs: number;
+}
+
+interface BrowserSheetsStore {
+  order: string[];
+  items: Record<string, BrowserStoredSheet>;
+}
+
+function readBrowserSheetsStore(): BrowserSheetsStore {
+  try {
+    if (typeof window === "undefined" || !window.localStorage) {
+      return { order: [], items: {} };
+    }
+    const raw = window.localStorage.getItem(BROWSER_SHEETS_STORAGE_KEY);
+    if (!raw) return { order: [], items: {} };
+    const parsed = JSON.parse(raw) as Partial<BrowserSheetsStore>;
+    return {
+      order: Array.isArray(parsed.order) ? parsed.order : [],
+      items: parsed.items && typeof parsed.items === "object" ? parsed.items : {},
+    };
+  } catch {
+    return { order: [], items: {} };
+  }
+}
+
+function writeBrowserSheetsStore(store: BrowserSheetsStore): void {
+  try {
+    if (typeof window === "undefined" || !window.localStorage) return;
+    window.localStorage.setItem(BROWSER_SHEETS_STORAGE_KEY, JSON.stringify(store));
+  } catch {
+    // Ignore browser localStorage quota errors
+  }
+}
+
+function sanitizeBrowserStem(name: string): string {
+  const cleaned = name
+    .trim()
+    .replace(/[<>:"/\\|?*\x00-\x1F]+/g, "_")
+    .replace(/\.+$/, "")
+    .trim();
+  return cleaned.slice(0, 120) || "sheet";
+}
+
+function splitBrowserStemAndExt(fileName: string): { stem: string; ext: string } {
+  const dot = fileName.lastIndexOf(".");
+  const rawExt = dot > 0 ? fileName.slice(dot + 1).toLowerCase() : "skytune";
+  const ext = ["skytune", "json", "txt", "skysheet"].includes(rawExt) ? rawExt : "skytune";
+  const rawStem = dot > 0 ? fileName.slice(0, dot) : fileName;
+  return { stem: sanitizeBrowserStem(rawStem), ext };
+}
+
+function toBrowserManagedItem(s: BrowserStoredSheet): ManagedSheetItem {
+  return {
+    id: `sheet:${s.fileName}`,
+    fileName: s.fileName,
+    displayName: s.displayName,
+    sheetPath: `sheets/${s.fileName}`,
+    format: s.format,
+    bpm: s.bpm ?? null,
+    pitchLevel: s.pitchLevel ?? null,
+    noteCount: s.noteCount ?? null,
+    pairedAudioPath: null,
+    modifiedMs: s.modifiedMs,
+  };
+}
+
+function inspectBrowserSheetMeta(content: string, fallbackName: string, fileName: string) {
+  try {
+    const doc = parseSkyStudioText(content, fallbackName, fileName);
+    return {
+      displayName: doc.name || fallbackName,
+      bpm: doc.bpm,
+      pitchLevel: doc.pitchLevel,
+      noteCount: doc.notes.length,
+    };
+  } catch {
+    return {
+      displayName: fallbackName,
+      bpm: null,
+      pitchLevel: null,
+      noteCount: null,
+    };
+  }
+}
+
+function listBrowserManagedSheets(): ManagedSheetItem[] {
+  const store = readBrowserSheetsStore();
+  const seen = new Set<string>();
+  const ordered: ManagedSheetItem[] = [];
+  for (const fname of store.order) {
+    const item = store.items[fname];
+    if (item && !seen.has(fname)) {
+      seen.add(fname);
+      ordered.push(toBrowserManagedItem(item));
+    }
+  }
+  for (const [fname, item] of Object.entries(store.items)) {
+    if (!seen.has(fname)) {
+      ordered.push(toBrowserManagedItem(item));
+    }
+  }
+  return ordered;
+}
+
+export async function getSheetsDir(): Promise<string | null> {
+  if (!isTauriRuntime()) return "sheets (浏览器本地存储)";
+  try {
+    return await tauriInvoke<string>("get_sheets_dir");
+  } catch (err) {
+    console.warn("get_sheets_dir failed:", err);
+    return null;
+  }
+}
+
+export async function listManagedSheets(): Promise<ManagedSheetItem[]> {
+  if (isTauriRuntime()) {
+    try {
+      return await tauriInvoke<ManagedSheetItem[]>("list_managed_sheets");
+    } catch (err) {
+      console.warn("list_managed_sheets failed:", err);
+      return [];
+    }
+  }
+  return listBrowserManagedSheets();
+}
+
+export async function readManagedSheetText(item: ManagedSheetItem): Promise<string> {
+  if (isTauriRuntime()) {
+    return readLocalSheetText(item.sheetPath);
+  }
+  const store = readBrowserSheetsStore();
+  const found = store.items[item.fileName];
+  if (!found) {
+    throw new Error(`找不到曲库文件：${item.fileName}`);
+  }
+  return found.content;
+}
+
+export async function importSheetFileToLibrary(sourcePath: string): Promise<ImportSheetResult> {
+  if (!isTauriRuntime()) {
+    throw new Error("importSheetFileToLibrary requires Tauri desktop runtime.");
+  }
+  return tauriInvoke<ImportSheetResult>("import_sheet_file", { sourcePath });
+}
+
+export async function importSheetBytesToLibrary(
+  fileName: string,
+  bytes: Uint8Array,
+  decodedText?: string
+): Promise<ImportSheetResult> {
+  if (isTauriRuntime()) {
+    return tauriInvoke<ImportSheetResult>("import_sheet_bytes", {
+      fileName,
+      bytes: Array.from(bytes),
+    });
+  }
+
+  const content = decodedText ?? decodeSheetBytes(bytes);
+  const { stem, ext } = splitBrowserStemAndExt(fileName);
+  const desired = `${stem}.${ext}`;
+  const store = readBrowserSheetsStore();
+
+  const existing = store.items[desired];
+  if (existing && existing.content === content) {
+    if (!store.order.includes(desired)) {
+      store.order = [desired, ...store.order];
+      writeBrowserSheetsStore(store);
+    }
+    return { item: toBrowserManagedItem(existing), copied: false, alreadyInLibrary: true };
+  }
+
+  let targetName = desired;
+  let seq = 2;
+  while (store.items[targetName]) {
+    targetName = `${stem} (${seq}).${ext}`;
+    seq += 1;
+  }
+
+  const meta = inspectBrowserSheetMeta(content, stem.replace(/_sky_studio$/i, ""), targetName);
+  const stored: BrowserStoredSheet = {
+    fileName: targetName,
+    displayName: meta.displayName,
+    content,
+    format: ext,
+    bpm: meta.bpm,
+    pitchLevel: meta.pitchLevel,
+    noteCount: meta.noteCount,
+    modifiedMs: Date.now(),
+  };
+  store.items[targetName] = stored;
+  store.order = [targetName, ...store.order.filter((n) => n !== targetName)];
+  writeBrowserSheetsStore(store);
+  return { item: toBrowserManagedItem(stored), copied: true, alreadyInLibrary: false };
+}
+
+export async function saveManagedSheetContent(
+  fileName: string,
+  content: string,
+  utf16le: boolean
+): Promise<ManagedSheetItem> {
+  if (isTauriRuntime()) {
+    return tauriInvoke<ManagedSheetItem>("save_managed_sheet", {
+      fileName,
+      content,
+      utf16le,
+    });
+  }
+
+  const store = readBrowserSheetsStore();
+  const { stem, ext } = splitBrowserStemAndExt(fileName);
+  const safeName = `${stem}.${ext}`;
+  const existing = store.items[safeName];
+  const meta = inspectBrowserSheetMeta(content, existing?.displayName ?? stem, safeName);
+  const stored: BrowserStoredSheet = {
+    fileName: safeName,
+    displayName: existing?.displayName || meta.displayName,
+    content,
+    format: ext,
+    bpm: meta.bpm,
+    pitchLevel: meta.pitchLevel,
+    noteCount: meta.noteCount,
+    modifiedMs: Date.now(),
+  };
+  store.items[safeName] = stored;
+  if (!store.order.includes(safeName)) {
+    store.order = [safeName, ...store.order];
+  }
+  writeBrowserSheetsStore(store);
+  return toBrowserManagedItem(stored);
+}
+
+export async function deleteManagedSheet(fileName: string): Promise<void> {
+  if (isTauriRuntime()) {
+    await tauriInvoke("delete_managed_sheet", { fileName });
+    return;
+  }
+  const store = readBrowserSheetsStore();
+  delete store.items[fileName];
+  store.order = store.order.filter((n) => n !== fileName);
+  writeBrowserSheetsStore(store);
+}
+
+export async function reorderManagedSheets(
+  orderedFileNames: string[]
+): Promise<ManagedSheetItem[]> {
+  if (isTauriRuntime()) {
+    return tauriInvoke<ManagedSheetItem[]>("reorder_managed_sheets", { orderedFileNames });
+  }
+  const store = readBrowserSheetsStore();
+  const nextOrder: string[] = [];
+  const seen = new Set<string>();
+  for (const name of orderedFileNames) {
+    if (store.items[name] && !seen.has(name)) {
+      seen.add(name);
+      nextOrder.push(name);
+    }
+  }
+  for (const name of store.order) {
+    if (store.items[name] && !seen.has(name)) {
+      seen.add(name);
+      nextOrder.push(name);
+    }
+  }
+  store.order = nextOrder;
+  writeBrowserSheetsStore(store);
+  return listBrowserManagedSheets();
+}
+
+export async function renameManagedSheet(
+  fileName: string,
+  newName: string
+): Promise<ManagedSheetItem> {
+  if (isTauriRuntime()) {
+    return tauriInvoke<ManagedSheetItem>("rename_managed_sheet", { fileName, newName });
+  }
+  const store = readBrowserSheetsStore();
+  const existing = store.items[fileName];
+  if (!existing) throw new Error(`找不到要重命名的曲谱：${fileName}`);
+  const trimmed = newName.trim();
+  if (!trimmed) throw new Error("曲谱名称不能为空");
+
+  const { ext } = splitBrowserStemAndExt(fileName);
+  const desiredStem = sanitizeBrowserStem(trimmed);
+  let targetName = `${desiredStem}.${ext}`;
+  if (targetName !== fileName) {
+    let seq = 2;
+    while (store.items[targetName]) {
+      targetName = `${desiredStem} (${seq}).${ext}`;
+      seq += 1;
+    }
+    delete store.items[fileName];
+    store.order = store.order.map((n) => (n === fileName ? targetName : n));
+  }
+  const updated: BrowserStoredSheet = {
+    ...existing,
+    fileName: targetName,
+    displayName: trimmed,
+    modifiedMs: Date.now(),
+  };
+  store.items[targetName] = updated;
+  writeBrowserSheetsStore(store);
+  return toBrowserManagedItem(updated);
+}
+
+export async function duplicateManagedSheet(fileName: string): Promise<ManagedSheetItem> {
+  if (isTauriRuntime()) {
+    return tauriInvoke<ManagedSheetItem>("duplicate_managed_sheet", { fileName });
+  }
+  const store = readBrowserSheetsStore();
+  const existing = store.items[fileName];
+  if (!existing) throw new Error(`找不到要复制的曲谱：${fileName}`);
+
+  const { stem, ext } = splitBrowserStemAndExt(fileName);
+  let targetName = `${stem} (副本).${ext}`;
+  let seq = 2;
+  while (store.items[targetName]) {
+    targetName = `${stem} (副本) (${seq}).${ext}`;
+    seq += 1;
+  }
+  const copy: BrowserStoredSheet = {
+    ...existing,
+    fileName: targetName,
+    displayName: `${existing.displayName} (副本)`,
+    modifiedMs: Date.now(),
+  };
+  store.items[targetName] = copy;
+  const idx = store.order.indexOf(fileName);
+  if (idx >= 0) {
+    store.order.splice(idx + 1, 0, targetName);
+  } else {
+    store.order.unshift(targetName);
+  }
+  writeBrowserSheetsStore(store);
+  return toBrowserManagedItem(copy);
+}
+
+export async function openSheetsFolder(selectFile?: string): Promise<boolean> {
+  if (!isTauriRuntime()) return false;
+  try {
+    await tauriInvoke("open_sheets_folder", { selectFile: selectFile ?? null });
+    return true;
+  } catch (err) {
+    console.warn("open_sheets_folder failed:", err);
+    return false;
+  }
+}
+
 export async function readLocalSheetText(path: string): Promise<string> {
   if (!isTauriRuntime()) {
     throw new Error("readLocalSheetText requires Tauri desktop runtime.");
@@ -180,24 +567,38 @@ export async function readLocalAudioBuffer(path: string): Promise<ArrayBuffer> {
   return tauriInvoke<ArrayBuffer>("read_audio_bytes", { path });
 }
 
-export async function pickSheetFile(): Promise<{ name: string; text: string; path?: string } | null> {
+export async function pickSheetFiles(): Promise<PickedSheetFile[]> {
   if (isTauriRuntime()) {
     const { open } = await import("@tauri-apps/plugin-dialog");
     const selected = await open({
-      multiple: false,
+      multiple: true,
       title: "打开光遇琴谱 (.skytune / Sky Studio JSON / TXT)",
       filters: [{ name: "Sky Sheet", extensions: ["skytune", "json", "txt", "skysheet"] }],
     });
-    if (!selected || Array.isArray(selected)) return null;
-    const text = await readLocalSheetText(selected);
-    const name = selected.split(/[\\/]/).pop() || "sheet.skytune";
-    return { name, text, path: selected };
+    if (!selected) return [];
+    const paths = Array.isArray(selected) ? selected : [selected];
+    return paths.map((p) => ({
+      name: p.split(/[\\/]/).pop() || "sheet.skytune",
+      path: p,
+    }));
   }
 
-  return pickBrowserFile(".skytune,.json,.txt,.skysheet", async (file) => {
+  return pickBrowserFiles(".skytune,.json,.txt,.skysheet", async (file) => {
     const buf = await file.arrayBuffer();
-    return { name: file.name, text: decodeSheetBytes(new Uint8Array(buf)) };
+    const bytes = new Uint8Array(buf);
+    return { name: file.name, bytes, text: decodeSheetBytes(bytes) };
   });
+}
+
+export async function pickSheetFile(): Promise<{ name: string; text: string; path?: string } | null> {
+  const picked = await pickSheetFiles();
+  const first = picked[0];
+  if (!first) return null;
+  if (first.path && !first.text) {
+    const text = await readLocalSheetText(first.path);
+    return { name: first.name, text, path: first.path };
+  }
+  return { name: first.name, text: first.text ?? "", path: first.path };
 }
 
 export async function pickAudioFile(): Promise<{ name: string; buffer: ArrayBuffer; path?: string } | null> {
@@ -443,6 +844,32 @@ export async function subscribeAutoPlayEvents(
     unlistenState();
     unlistenNote();
   };
+}
+
+function pickBrowserFiles<T>(accept: string, reader: (file: File) => Promise<T>): Promise<T[]> {
+  return new Promise((resolve) => {
+    const input = document.createElement("input");
+    input.type = "file";
+    input.accept = accept;
+    input.multiple = true;
+    input.onchange = async () => {
+      const files = Array.from(input.files ?? []);
+      if (files.length === 0) {
+        resolve([]);
+        return;
+      }
+      const results: T[] = [];
+      for (const file of files) {
+        try {
+          results.push(await reader(file));
+        } catch (err) {
+          console.error(err);
+        }
+      }
+      resolve(results);
+    };
+    input.click();
+  });
 }
 
 function pickBrowserFile<T>(accept: string, reader: (file: File) => Promise<T>): Promise<T | null> {

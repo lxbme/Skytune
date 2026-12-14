@@ -76,9 +76,17 @@ export const TopBar: React.FC<TopBarProps> = ({ onOpenSheet }) => {
             </span>
           </div>
         ) : (
-          <span className="text-[12px] font-semibold tracking-tight text-[var(--st-text-secondary)]">
-            Sky-Tune
-          </span>
+          <div className="flex shrink-0 items-center gap-1.5">
+            <img
+              src="/app-icon.png"
+              alt=""
+              className="h-4 w-4 shrink-0 object-contain"
+              draggable={false}
+            />
+            <span className="text-[12px] font-semibold tracking-tight text-[var(--st-text-secondary)]">
+              Sky-Tune
+            </span>
+          </div>
         )}
         <span className="text-[var(--st-border-strong)]">/</span>
 
@@ -148,7 +156,7 @@ export const TopBar: React.FC<TopBarProps> = ({ onOpenSheet }) => {
           type="button"
           onClick={onOpenSheet}
           className="inline-flex h-7 items-center gap-1.5 rounded-md border border-[var(--st-border-subtle)] bg-[var(--st-bg-elevated)] px-2.5 text-[11px] font-medium text-[var(--st-text-body)] hover:bg-[var(--st-bg-hover)] hover:text-[var(--st-text-primary)] transition-colors cursor-pointer"
-          title="打开本地琴谱文件 (.skytune / .json / UTF-16 .txt)"
+          title="导入本地琴谱并自动保存到 sheets 曲库 (.skytune / .json / UTF-16 .txt) (Ctrl+O)"
         >
           <FolderOpen className="h-3.5 w-3.5 text-[var(--st-text-secondary)]" />
           <span className="hidden sm:inline">导入</span>

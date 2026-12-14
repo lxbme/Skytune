@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { Copy, Minus, Music2, Pin, PinOff, Square, X } from "lucide-react";
+import { Copy, Minus, Pin, PinOff, Square, X } from "lucide-react";
 import {
   closeWindow,
   isTauriRuntime,
@@ -105,7 +105,12 @@ export const WindowTitleBar: React.FC<WindowTitleBarProps> = ({ onMaximizedChang
           {isRibbonBrand ? (
             <RibbonEarsBrandLogo className="h-4 w-4 shrink-0" />
           ) : (
-            <Music2 className="h-3.5 w-3.5 shrink-0 text-[var(--st-accent-l1)]" />
+            <img
+              src="/app-icon.png"
+              alt=""
+              className="h-4 w-4 shrink-0 object-contain"
+              draggable={false}
+            />
           )}
 
           <span
